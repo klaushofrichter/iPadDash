@@ -337,7 +337,10 @@ final class ModelTests: XCTestCase {
         }
         var s = GitHubSnapshot()
         XCTAssertEqual(s.alerts(now: now), [])
-        XCTAssertEqual(s.headline(now: now), "0 open pull requests")
+        XCTAssertEqual(s.headline(now: now), "No open pull requests")   // read "0 open pull requests"
+        s.openPRs = [pr("art", hours: 2)]
+        s.openCount = 1
+        XCTAssertEqual(s.headline(now: now), "One open pull request")
 
         // Four young PRs: no alert. Five: one, and the headline says so.
         s.openPRs = (0..<4).map { _ in pr("art", hours: 2) }
