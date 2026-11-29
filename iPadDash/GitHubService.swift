@@ -60,7 +60,12 @@ struct GitHubSnapshot {
 
     /// The page's headline: the most urgent alert, else the open count.
     func headline(now: Date) -> String {
-        return alerts(now: now).first?.what ?? counted(openCount, "open pull request")
+        if let alert = alerts(now: now).first { return alert.what }
+        switch openCount {
+        case 0: return "No open pull requests"
+        case 1: return "One open pull request"
+        default: return counted(openCount, "open pull request")
+        }
     }
 }
 
