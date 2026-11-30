@@ -40,7 +40,7 @@ final class VersionCheck {
             // deploy.sh launches the app before it makes the release, so right after a
             // deploy the installed version is newer than the latest one: look again soon.
             if VersionCheck.isNewer(self.installed, than: latest) {
-                DispatchQueue.main.asyncAfter(deadline: .now() + VersionCheck.recheckAfter) { [weak self] in self?.check() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + VersionCheck.recheckAfter) { self.check() }   // the shared instance lives as long as the app
             }
             NotificationCenter.default.post(name: VersionCheck.didChange, object: nil)
         }
