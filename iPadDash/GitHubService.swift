@@ -141,7 +141,7 @@ final class GitHubService {
         fetchJSON(request, errorKey: "message") { result in
             completion(result.flatMap { json in
                 if let message = (json["errors"] as? [[String: Any]])?.first?["message"] as? String {
-                    return .failure(ServiceError.http(200, message))
+                    return .failure(ServiceError.api(message))
                 }
                 guard let search = (json["data"] as? [String: Any])?["search"] as? [String: Any],
                       let total = (search["issueCount"] as? NSNumber)?.intValue else {

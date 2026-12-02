@@ -5,7 +5,6 @@ import UIKit
 final class UptimePageViewController: DashboardPageViewController {
     private let service = UptimeService()
     private var monitors: [UptimeMonitor]?
-    private var lastError: Error?
 
     private let list = UIStackView()
 

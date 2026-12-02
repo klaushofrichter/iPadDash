@@ -184,7 +184,7 @@ final class NetworkBatteryPageViewController: DashboardPageViewController {
         } else if alerts.count == 1 {
             heroLabel.set(alerts[0].what)
         } else {
-            heroLabel.set("\(alerts.count) problems")
+            heroLabel.set(counted(alerts.count, "problem"))
         }
         heroLabel.alert = !alerts.isEmpty
         var summary: [String] = []

@@ -373,4 +373,45 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(s.openPRs.count, 8)
         XCTAssertEqual(s.openPRs.map { $0.created }, s.openPRs.map { $0.created }.sorted())
     }
+
+    // MARK: - Review fixes (2026-12-01)
+
+    func testVersionRecheckIsSingle() {
+        let check = VersionCheck(installed: "2026.12.1.2")
+        check.found(latest: "2026.12.1.1")   // installed ahead: one recheck waits
+        let first = check.recheckTimer
+        XCTAssertNotNil(first)
+        check.found(latest: "2026.12.1.1")   // the daily check again: still that one
+        XCTAssertTrue(check.recheckTimer === first, "a second check must not start a second chain")
+        check.found(latest: "2026.12.1.2")   // released: nothing to wait for
+        XCTAssertNil(check.recheckTimer)
+        XCTAssertFalse(first!.isValid)
+    }
+
+    func testFailedClusterQueriesRaiseNoFalseAlerts() {
+        var s = ClusterSnapshot()
+        s.backupAge = nil
+        s.sampleAge = nil
+        XCTAssertEqual(s.attention.map { $0.what }, ["Cluster metrics", "Backup"], "no data at all is red")
+        s.failed = [.sampleAge, .backup]
+        XCTAssertEqual(s.attention, [], "a failed query is not \"none\" or \"n/a\"")
+    }
+
+    func testAutoMoveFallsBackToTheFirstPage() {
+        let a = UIView(), b = UIView(), c = UIView(), stray = UIView()
+        XCTAssertTrue(RootViewController.nextPage(after: a, in: [a, b, c]) === b)
+        XCTAssertTrue(RootViewController.nextPage(after: c, in: [a, b, c]) === a)
+        XCTAssertTrue(RootViewController.nextPage(after: stray, in: [a, b, c]) === a, "a page out of the rotation moves on, not stops")
+        XCTAssertTrue(RootViewController.nextPage(after: nil, in: [a, b]) === a)
+        XCTAssertNil(RootViewController.nextPage(after: a, in: [UIView]()))
+    }
+
+    func testStaleDataAlert() {
+        XCTAssertEqual(PageAlert("Steps", age: 3 * 3600), PageAlert("Steps data", "3 hours old"))
+    }
+
+    func testAmbientBrightnessRange() {
+        XCTAssertEqual(AmbientLight.brightness(for: 0), 0.1, accuracy: 0.001)
+        XCTAssertEqual(AmbientLight.brightness(for: 1), 0.9, accuracy: 0.001, "switching off leaves this")
+    }
 }

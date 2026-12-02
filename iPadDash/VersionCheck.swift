@@ -9,18 +9,25 @@ final class VersionCheck {
     private let latestURL = URL(string: "https://api.github.com/repos/klaushofrichter/iPadDash/releases/latest")!
     private let interval: TimeInterval = 24 * 3600
     private var timer: Timer?
+    /// The one recheck waiting while the installed version is ahead of the latest release.
+    private(set) var recheckTimer: Timer?
 
     /// The version this build carries; "dev" for a build that isn't a release.
-    let installed: String = {
+    let installed: String
+    /// The latest release's version, once known.
+    private(set) var latest: String?
+
+    init(installed: String = VersionCheck.bundleVersion) {
+        self.installed = installed
+    }
+
+    static var bundleVersion: String {
         #if DEBUG
         // Test aid: IPADDASH_VERSION=2026.11.1.1 pretends to be an older release.
         if let fake = ProcessInfo.processInfo.environment["IPADDASH_VERSION"] { return fake }
         #endif
         return Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
-    }()
-    /// The latest release's version, once known.
-    private(set) var latest: String?
-    private(set) var lastChecked: Date?
+    }
 
     func start() {
         check()
@@ -34,16 +41,28 @@ final class VersionCheck {
         fetchJSON(request, errorKey: "message") { result in
             // A failed check changes nothing: the network has its own alerts.
             guard case .success(let json) = result, let tag = json["tag_name"] as? String else { return }
-            let latest = VersionCheck.version(fromTag: tag)
-            self.latest = latest
-            self.lastChecked = Date()
-            // deploy.sh launches the app before it makes the release, so right after a
-            // deploy the installed version is newer than the latest one: look again soon.
-            if VersionCheck.isNewer(self.installed, than: latest) {
-                DispatchQueue.main.asyncAfter(deadline: .now() + VersionCheck.recheckAfter) { self.check() }   // the shared instance lives as long as the app
-            }
-            NotificationCenter.default.post(name: VersionCheck.didChange, object: nil)
+            self.found(latest: VersionCheck.version(fromTag: tag))
         }
+    }
+
+    /// Records the latest release. deploy.sh launches the app before it makes the
+    /// release, so right after a deploy the installed version is newer than the
+    /// latest one: look again soon, with one recheck at a time (the daily check
+    /// must not start a second chain of them).
+    func found(latest: String) {
+        self.latest = latest
+        if VersionCheck.isNewer(installed, than: latest) {
+            if recheckTimer == nil {
+                recheckTimer = Timer.scheduledTimer(withTimeInterval: VersionCheck.recheckAfter, repeats: false) { [weak self] _ in
+                    self?.recheckTimer = nil
+                    self?.check()
+                }
+            }
+        } else {
+            recheckTimer?.invalidate()
+            recheckTimer = nil
+        }
+        NotificationCenter.default.post(name: VersionCheck.didChange, object: nil)
     }
 
     /// A newer release than the one installed; nil while unknown, up to date, or a dev build.

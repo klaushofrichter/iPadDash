@@ -41,9 +41,10 @@ final class WeatherService: NSObject, CLLocationManagerDelegate {
             }
             self.lookUpPlace(location)
             let c = location.coordinate
-            let url = URL(string: "https://api.open-meteo.com/v1/forecast?latitude=\(c.latitude)&longitude=\(c.longitude)"
-                + "&hourly=temperature_2m&forecast_hours=\(self.hours)&timeformat=unixtime&timezone=auto")!
-            fetchJSON(URLRequest(url: url), errorKey: "reason") { result in
+            let forecastURL = url(URL(string: "https://api.open-meteo.com/v1/forecast")!, query: [
+                "latitude": "\(c.latitude)", "longitude": "\(c.longitude)", "hourly": "temperature_2m",
+                "forecast_hours": "\(self.hours)", "timeformat": "unixtime", "timezone": "auto"])
+            fetchJSON(URLRequest(url: forecastURL), errorKey: "reason") { result in
                 completion(result.flatMap { json in
                     guard let hourly = json["hourly"] as? [String: Any],
                           let times = hourly["time"] as? [NSNumber],

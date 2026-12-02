@@ -15,6 +15,11 @@ struct PageAlert: Equatable {
         self.detail = detail
     }
 
+    /// Data too old: "Steps data" · "3 hours old".
+    init(_ source: String, age: TimeInterval) {
+        self.init("\(source) data", "\(durationText(age)) old")
+    }
+
     /// A failed fetch: "Cluster" · "The Internet connection appears to be offline."
     init(_ what: String, error: Error) {
         self.init(what, error.localizedDescription)
@@ -64,6 +69,9 @@ class DashboardPageViewController: UIViewController {
     private var fetchTimer: Timer?
     /// Set once the page shows `showStatus` in its title bar (so "refreshing…" fits there).
     private var usesStatusLine = false
+
+    /// What went wrong with the last fetch; set by the page's `load`, nil after a success.
+    var lastError: Error?
 
     /// Set by a page that ignores the update interval setting.
     var fixedFetchInterval: TimeInterval? { return nil }
@@ -127,13 +135,13 @@ class DashboardPageViewController: UIViewController {
 
     /// Waiting for the fetch under way.
     private var fetchCompletions: [() -> Void] = []
-    private var retryTimer: Timer?
+    private(set) var retryTimer: Timer?   // readable for tests
     /// How soon a page on a long schedule of its own tries again after a failed fetch.
     static let retryAfterFailure: TimeInterval = 2 * 60
 
     /// For a page with a long `fixedFetchInterval` (the weather, GitHub): after a
     /// failed fetch, one more try in two minutes instead of a whole interval later.
-    func retrySoon() {
+    func retrySoon() {   // internal for tests
         retryTimer?.invalidate()
         retryTimer = Timer.scheduledTimer(withTimeInterval: DashboardPageViewController.retryAfterFailure,
                                           repeats: false) { [weak self] _ in self?.fetch() }
@@ -153,6 +161,9 @@ class DashboardPageViewController: UIViewController {
         load {
             self.fetching = false
             self.lastFetch = Date()
+            if self.lastError != nil, let fixed = self.fixedFetchInterval, fixed > DashboardPageViewController.retryAfterFailure {
+                self.retrySoon()
+            }
             self.render()
             let completions = self.fetchCompletions
             self.fetchCompletions = []

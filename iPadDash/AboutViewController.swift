@@ -285,8 +285,7 @@ final class AboutViewController: UIViewController, UITextFieldDelegate, UIGestur
     }
 
     @objc private func ambientChanged() {
-        Settings.ambientInterval = Settings.ambientIntervals[ambientControl.selectedSegmentIndex]
-        AmbientLight.shared.start()
+        Settings.ambientInterval = Settings.ambientIntervals[ambientControl.selectedSegmentIndex]   // AmbientLight follows
         updateAmbientStatus()
     }
 

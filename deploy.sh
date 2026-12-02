@@ -54,9 +54,14 @@ if [ -z "$CHECK" ] && [ -z "$DIRTY" ]; then
     fi
     git fetch -q origin
     # Releases come from main only, where every commit went through a pull request
-    # with the required checks.
+    # with the required checks, and only from its tip: an older commit would be
+    # released as the newest version.
     if ! git merge-base --is-ancestor HEAD origin/main; then
         echo "error: $(git rev-parse --short HEAD) is not on main; merge its pull request first (or DIRTY=1 for a dev build)" >&2
+        exit 1
+    fi
+    if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+        echo "error: $(git rev-parse --short HEAD) is behind origin/main; git pull first (or DIRTY=1 for a dev build)" >&2
         exit 1
     fi
     command -v gh >/dev/null || { echo "error: the GitHub CLI (gh) is needed for the release" >&2; exit 1; }
@@ -145,10 +150,16 @@ cp -R "$APP" "$DERIVED/ipa/Payload/"
 (cd "$DERIVED/ipa" && zip -qr ../iPadDash.ipa Payload)
 bundle_id=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist")
 DDI_DIR=${DDI_DIR:-$HOME/Library/Developer/iPadDash-DDI/12.4}
+failed=""
 for udid in $udids; do
     link=$(ipad_link "$udid")
     name="$(ipad_color "$udid") iPad"
-    ideviceinstaller $link -u "$udid" install "$DERIVED/iPadDash.ipa"
+    # One iPad failing doesn't stop the others, nor the release of what went on them.
+    if ! ideviceinstaller $link -u "$udid" install "$DERIVED/iPadDash.ipa"; then
+        echo "error: install failed on the $name" >&2
+        failed="$failed $name"
+        continue
+    fi
     installed=1
     echo "Installed version $VERSION on the $name${link:+ over Wi-Fi}"
 
@@ -168,7 +179,11 @@ for udid in $udids; do
 done
 
 # Tag, push the tag, and make the GitHub source release, once something was installed.
-[ -n "$DIRTY" ] && exit 0
+finish() {
+    [ -z "$failed" ] || { echo "error: not installed on:$failed (deploy again for those)" >&2; exit 1; }
+    exit 0
+}
+[ -n "$DIRTY" ] && finish
 [ -n "${installed:-}" ] || { echo "Nothing installed: no tag or release" >&2; exit 1; }
 tag="v$VERSION"
 if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
@@ -191,3 +206,4 @@ else
     gh release create "$tag" --verify-tag --latest --title "$tag" --notes-file "$DERIVED/release-notes.md" >/dev/null
     echo "Released $tag: $(gh release view "$tag" --json url -q .url)"
 fi
+finish
