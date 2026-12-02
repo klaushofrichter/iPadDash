@@ -33,15 +33,37 @@ final class AmbientLight {
     private var camera: AVCaptureDevice?
     private var sampling = false
     private var timer: Timer?
+    /// The interval `start` last scheduled; a settings change reschedules only when it differs.
+    private var scheduledInterval: TimeInterval?
+    private var observing = false
 
     var isOn: Bool { return Settings.ambientInterval > 0 }
 
+    /// Set while something else owns the screen brightness (the night screen): no
+    /// samples and no brightness changes meanwhile. Cleared, it samples again.
+    var paused = false {
+        didSet { if oldValue && !paused && isOn { start() } }
+    }
+
+    /// The brightness for a level: 0.1 in a dark room, 0.9 in a lit one.
+    static func brightness(for level: CGFloat) -> CGFloat {
+        return 0.1 + 0.8 * level
+    }
+
     /// (Re)schedules sampling according to the setting; samples once right away.
     func start() {
+        if !observing {
+            observing = true
+            NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged), name: Settings.didChange, object: nil)
+        }
+        let wasOn = scheduledInterval.map { $0 > 0 } ?? false
+        scheduledInterval = Settings.ambientInterval
         timer?.invalidate()
         timer = nil
         guard isOn else {
             apply(level: 1)
+            // Switched off: leave the screen at the lit-room brightness, not the last sample's.
+            if wasOn && !paused { UIScreen.main.brightness = AmbientLight.brightness(for: 1) }
             return
         }
         #if DEBUG
@@ -57,8 +79,13 @@ final class AmbientLight {
         }
     }
 
+    @objc private func settingsChanged() {
+        guard Settings.ambientInterval != scheduledInterval else { return }
+        start()
+    }
+
     private func sample() {
-        guard !NightScreen.shared.isActive else { return }   // the night screen sets its own brightness
+        guard !paused else { return }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
             queue.async { self.runSession() }
@@ -137,8 +164,8 @@ final class AmbientLight {
             level = newLevel
             NotificationCenter.default.post(name: Theme.didChange, object: nil)
         }
-        if isOn && !NightScreen.shared.isActive {
-            UIScreen.main.brightness = 0.1 + 0.8 * level
+        if isOn && !paused {
+            UIScreen.main.brightness = AmbientLight.brightness(for: level)
         }
     }
 }

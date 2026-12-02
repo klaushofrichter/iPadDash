@@ -127,7 +127,7 @@ enum Settings {
 
     static var ambientInterval: TimeInterval {
         get { return stored(ambientKey, in: ambientIntervals, default: 300) }
-        set { UserDefaults.standard.set(newValue, forKey: ambientKey) }
+        set { save(newValue, ambientKey) }
     }
 }
 

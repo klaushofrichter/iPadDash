@@ -5,7 +5,6 @@ import UIKit
 final class ClusterPageViewController: DashboardPageViewController {
     private let service = ClusterService()
     private var snapshot: ClusterSnapshot?
-    private var lastError: Error?
 
     private let loadPanel = LoadPanelView()
     private let servicesPanel = ServicesPanelView()

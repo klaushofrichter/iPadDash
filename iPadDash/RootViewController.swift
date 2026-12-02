@@ -249,32 +249,37 @@ final class RootViewController: UIViewController, UIPageViewControllerDataSource
         }
         frozenUntil = nil
         countdown.frozen = false
+        // With the summary page on, home stays put and any other page goes back to it once.
+        let interval = summaryMode ? Settings.summaryReturnInterval : Settings.autoMoveInterval
+        guard !(summaryMode && currentPage === summary), interval > 0 else { return }
+        let delay = swiped ? 2 * interval : interval
+        countdown.doubled = swiped
+        countdown.restart(interval: delay)
         if summaryMode {
-            // Home stays put; any other page goes back to it once.
-            guard currentPage !== summary else { return }
-            let interval = Settings.summaryReturnInterval
-            let delay = swiped ? 2 * interval : interval
-            countdown.doubled = swiped
-            countdown.restart(interval: delay)
             autoMoveTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
                 guard let self = self else { return }
                 self.fade(to: self.summary)
                 self.restartAutoMove()
             }
-            return
+        } else {
+            scheduleAutoMove(after: delay, interval: interval)
         }
-        let interval = Settings.autoMoveInterval
-        guard interval > 0 else { return }
-        let firstDelay = swiped ? 2 * interval : interval
-        countdown.doubled = swiped
-        countdown.restart(interval: firstDelay)
-        scheduleAutoMove(after: firstDelay, interval: interval)
+    }
+
+    /// The page auto-move goes to after `current`; the first page when `current`
+    /// isn't in the rotation (any more), so auto-move never stops.
+    static func nextPage<T: AnyObject>(after current: T?, in pages: [T]) -> T? {
+        guard !pages.isEmpty else { return nil }
+        guard let current = current, let index = pages.firstIndex(where: { $0 === current }) else { return pages[0] }
+        return pages[(index + 1) % pages.count]
     }
 
     private func scheduleAutoMove(after delay: TimeInterval, interval: TimeInterval) {
         autoMoveTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
-            guard let self = self, let current = self.currentPage, let index = self.pages.firstIndex(of: current) else { return }
-            self.fade(to: self.pages[(index + 1) % self.pages.count])
+            guard let self = self else { return }
+            if let next = RootViewController.nextPage(after: self.currentPage, in: self.pages), next !== self.currentPage {
+                self.fade(to: next)
+            }
             self.countdown.nextCycle(interval: interval)
             self.scheduleAutoMove(after: interval, interval: interval)
         }

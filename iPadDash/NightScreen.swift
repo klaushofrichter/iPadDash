@@ -42,6 +42,7 @@ final class NightScreen {
 
     private func show() {
         isActive = true
+        AmbientLight.shared.paused = true   // the night sets its own brightness
         dayBrightness = UIScreen.main.brightness
         UIScreen.main.brightness = 0
         let window = self.window ?? makeWindow()
@@ -55,7 +56,7 @@ final class NightScreen {
         // Back to the brightness before the night first: the camera sample that
         // follows can fail, and must not leave the screen dark all day.
         if let brightness = dayBrightness { UIScreen.main.brightness = brightness }
-        if AmbientLight.shared.isOn { AmbientLight.shared.start() }   // samples the room again
+        AmbientLight.shared.paused = false   // samples the room again
         guard let window = window else { return }
         UIView.animate(withDuration: 1.5, animations: { window.alpha = 0 }) { _ in
             if !self.isActive { window.isHidden = true }

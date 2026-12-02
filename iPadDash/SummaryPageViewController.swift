@@ -18,7 +18,6 @@ final class SummaryPageViewController: DashboardPageViewController {
     private let service = WeatherService()
     /// Not private: the tests set it.
     var forecast: WeatherForecast?
-    private var lastError: Error?
 
     /// "Steps & Claude · Cluster · …": each name leads to its page, and turns red
     /// while that page has red items.
@@ -131,7 +130,6 @@ final class SummaryPageViewController: DashboardPageViewController {
                 self.weatherUpdated = Date()
             case .failure(let error):
                 self.lastError = error
-                self.retrySoon()
             }
             completion()
         }
@@ -159,7 +157,7 @@ final class SummaryPageViewController: DashboardPageViewController {
         }
         #endif
 
-        heroLabel.set(items.isEmpty ? "No Current Red Alert" : items.count == 1 ? "One Red Item" : "\(items.count) Red Items")
+        heroLabel.set(items.isEmpty ? "No Current Red Alert" : items.count == 1 ? "One Red Item" : counted(items.count, "Red Item"))
         heroLabel.alert = !items.isEmpty
         for (label, page, dot) in sourceLabels {
             let red = page.hasAlert   // like its page dot, even when its rows are left out

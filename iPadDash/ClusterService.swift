@@ -40,6 +40,10 @@ struct ClusterSnapshot {
     var sampleAge: TimeInterval?
     var cpuHistory: [(Date, Double)] = []
     var memHistory: [(Date, Double)] = []
+    /// Queries that failed this time: their alerts are left out rather than read as
+    /// "none" or "n/a" (the page shows the fetch error instead).
+    var failed: Set<Query> = []
+    enum Query { case sampleAge, backup }
 
     var servicesDown: [ServiceProbe] { return services.filter { !$0.up } }
     var stale: Bool { return (sampleAge ?? .infinity) > ClusterLimits.sampleAge }
@@ -47,14 +51,14 @@ struct ClusterSnapshot {
     /// Everything the cluster page draws in red (same limits as the page).
     var attention: [PageAlert] {
         var alerts: [PageAlert] = []
-        if stale { alerts.append(PageAlert("Cluster metrics", sampleAge.map { "\(ageText($0)) old" } ?? "none")) }
+        if stale && !failed.contains(.sampleAge) { alerts.append(PageAlert("Cluster metrics", sampleAge.map { "\(ageText($0)) old" } ?? "none")) }
         alerts += servicesDown.map { PageAlert("Down: \($0.name)") }
         for (name, pct) in [("CPU", cpuPct), ("Memory", memPct), ("Disk", diskPct)] {
             if let pct = pct, pct > ClusterLimits.usagePct { alerts.append(PageAlert("Cluster \(name)", "\(Int(pct))%")) }
         }
         if let age = backupAge {
             if age > ClusterLimits.backupAge { alerts.append(PageAlert("Backup", "\(ageText(age)) ago")) }
-        } else {
+        } else if !failed.contains(.backup) {
             alerts.append(PageAlert("Backup", "n/a"))
         }
         if let days = certMinDays, days < ClusterLimits.certDays {
@@ -93,6 +97,14 @@ final class ClusterService {
         func instant(_ promql: String, _ apply: @escaping ([PromSample]) -> Void) {
             query(promql, completion: group.collect(apply))
         }
+        /// An instant query whose failure must not look like "no data".
+        func tracked(_ which: ClusterSnapshot.Query, _ promql: String, _ apply: @escaping ([PromSample]) -> Void) {
+            let collect = group.collect(apply)
+            query(promql) { result in
+                if case .failure = result { snapshot.failed.insert(which) }
+                collect(result)
+            }
+        }
 
         func range(_ promql: String, _ apply: @escaping ([(Date, Double)]) -> Void) {
             let end = Date()
@@ -116,7 +128,7 @@ final class ClusterService {
                 .map { ServiceProbe(name: $0.labels["service"] ?? $0.labels["namespace"] ?? "?", up: $0.value >= 1) }
                 .sorted { $0.name < $1.name }
         }
-        instant("time() - max(velero_backup_last_successful_timestamp{\(c)})") { snapshot.backupAge = $0.first?.value }
+        tracked(.backup, "time() - max(velero_backup_last_successful_timestamp{\(c)})") { snapshot.backupAge = $0.first?.value }
         instant("(certmanager_certificate_expiration_timestamp_seconds{\(c)} - time()) / 86400") { samples in
             snapshot.certCount = samples.count
             if let soonest = samples.min(by: { $0.value < $1.value }) {
@@ -129,7 +141,7 @@ final class ClusterService {
                 .map { CronJobRun(name: $0.labels["cronjob"] ?? "?", age: $0.value) }
                 .sorted { $0.name < $1.name }
         }
-        instant("time() - max(timestamp(up{\(c)}))") { snapshot.sampleAge = $0.first?.value }
+        tracked(.sampleAge, "time() - max(timestamp(up{\(c)}))") { snapshot.sampleAge = $0.first?.value }
         let cached = history.flatMap { Date().timeIntervalSince($0.fetched) < historyStep ? $0 : nil }
         if let cached = cached {
             snapshot.cpuHistory = cached.cpu

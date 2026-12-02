@@ -2,7 +2,7 @@ import XCTest
 @testable import iPadDash
 
 /// A page whose fetch ends when the test says so.
-private final class FakePage: DashboardPageViewController {
+private class FakePage: DashboardPageViewController {
     private(set) var loads = 0
     private var pending: (() -> Void)?
 
@@ -22,6 +22,11 @@ private final class FakePage: DashboardPageViewController {
         pending = nil
         completion?()
     }
+}
+
+/// A page on an hourly schedule of its own, like GitHub.
+private final class SlowFakePage: FakePage {
+    override var fixedFetchInterval: TimeInterval? { return 3600 }
 }
 
 /// The page templates, reloading, and the summary page's layout.
@@ -109,6 +114,20 @@ final class PageTests: XCTestCase {
         page.finishLoad()
         XCTAssertEqual(page.loads, 2)
         XCTAssertEqual(DashboardPageViewController.retryAfterFailure, 120)
+    }
+
+    /// The quick retry is the base class's job: every page on a long schedule of its
+    /// own gets it after a failed fetch, without calling it itself.
+    func testLongSchedulePageRetriesAfterAFailureByItself() {
+        let page = SlowFakePage()
+        page.loadViewIfNeeded()
+        page.lastError = ServiceError.badResponse
+        page.finishLoad()
+        XCTAssertNotNil(page.retryTimer, "a failure arms the retry")
+        page.reloadNow()
+        page.lastError = nil
+        page.finishLoad()
+        XCTAssertFalse(page.retryTimer?.isValid ?? false, "a fetch cancels it, and a success doesn't arm another")
     }
 
     func testPlugCheckWithoutPlugCompletesAtOnce() {
