@@ -13,7 +13,7 @@ final class SummaryPageViewController: DashboardPageViewController {
     var sources: [DashboardPageViewController] = [] { didSet { buildSourceNames(); if isViewLoaded { render() } } }
     /// Shows a page; set by the root. Red rows and the page names lead to their page.
     var openPage: ((DashboardPageViewController) -> Void)?
-    private var rowTargets: [DashboardPageViewController?] = []
+    private var rowTargets: [DashboardPageViewController] = []
 
     private let service = WeatherService()
     /// Not private: the tests set it.
@@ -30,14 +30,11 @@ final class SummaryPageViewController: DashboardPageViewController {
     /// The clock and weather start below the red items while there are any; otherwise
     /// a weaker constraint puts them at the top of the content.
     private lazy var lowerBelowRows = lowerArea.topAnchor.constraint(equalTo: alertRows.bottomAnchor, constant: 24)
-    /// When the forecast was last fetched successfully.
-    private var weatherUpdated: Date?
     private let timeLabel = SpacedLabel(font: UIFont.monospacedDigitSystemFont(ofSize: 150 * scale, weight: .light))
     private let dateLabel = SpacedLabel(font: font(34), alpha: 0.85)
     private lazy var weatherHeading = sectionHeading("Weather")
     private let weatherNote = SpacedLabel(font: font(24), alpha: 0.6)
-    /// Hourly columns shown; the forecast fetches a few more so a past hour dropping
-    /// off between fetches doesn't leave a column empty.
+    /// Hourly columns shown.
     static let hours = 9
     private let hourColumns = UIStackView()
     private let graph = TemperatureGraphView()
@@ -116,21 +113,18 @@ final class SummaryPageViewController: DashboardPageViewController {
     }
 
     override func load(completion: @escaping () -> Void) {
-        service.fetchForecast { result in
-            switch result {
-            case .success(var forecast):
-                #if DEBUG
-                // Test aid: IPADDASH_FAKE_TEMPS=-4,2,9,... replaces the hourly temperatures.
-                if let temps = ProcessInfo.processInfo.environment["IPADDASH_FAKE_TEMPS"]?
-                    .split(separator: ",").compactMap({ Double($0) }) {
-                    forecast.hours = zip(forecast.hours, temps).map { HourlyTemperature(time: $0.time, celsius: $1) }
-                }
-                #endif
-                self.forecast = forecast; self.lastError = nil
-                self.weatherUpdated = Date()
-            case .failure(let error):
-                self.lastError = error
+        // A few hours more than shown: a past hour dropping off between fetches
+        // doesn't leave a column empty.
+        service.fetchForecast(hours: SummaryPageViewController.hours + 3) { result in
+            #if DEBUG
+            // Test aid: IPADDASH_FAKE_TEMPS=-4,2,9,... replaces the hourly temperatures.
+            let result = result.map { forecast -> WeatherForecast in
+                guard let temps = ProcessInfo.processInfo.environment["IPADDASH_FAKE_TEMPS"]?
+                    .split(separator: ",").compactMap({ Double($0) }) else { return forecast }
+                return WeatherForecast(hours: zip(forecast.hours, temps).map { HourlyTemperature(time: $0.time, celsius: $1) })
             }
+            #endif
+            result.store(in: &self.forecast, error: &self.lastError)
             completion()
         }
     }
@@ -146,14 +140,15 @@ final class SummaryPageViewController: DashboardPageViewController {
 
     override func render() {
         let now = Date()
-        var items: [(alert: PageAlert, page: DashboardPageViewController?)] = []
+        var items: [(alert: PageAlert, page: DashboardPageViewController)] = []
         // During an outage, "No network" says it once instead of every page's failed fetch.
         let outage = Connectivity.shared.outage != nil
         for page in sources { items += page.alerts.filter { !(outage && $0.offline) }.map { ($0, page) } }
         #if DEBUG
         // Test aid: IPADDASH_FAKE_ALERTS=N adds N made-up red items (on the first page).
-        if let n = ProcessInfo.processInfo.environment["IPADDASH_FAKE_ALERTS"].flatMap({ Int($0) }) {
-            items += (0..<n).map { (PageAlert("Test item \($0 + 1)", "made up"), sources.first) }
+        if let n = ProcessInfo.processInfo.environment["IPADDASH_FAKE_ALERTS"].flatMap({ Int($0) }),
+           let first = sources.first {
+            items += (0..<n).map { (PageAlert("Test item \($0 + 1)", "made up"), first) }
         }
         #endif
 
@@ -172,9 +167,7 @@ final class SummaryPageViewController: DashboardPageViewController {
         alertHeading.isHidden = items.isEmpty
         alertRows.isHidden = items.isEmpty
         lowerBelowRows.isActive = !items.isEmpty
-        let rows = alertRows.arrangedSubviews.compactMap { $0 as? KeyValueRow }
-        rowTargets = rows.indices.map { $0 < items.count ? items[$0].page : nil }
-        for (row, target) in zip(rows, rowTargets) { row.gestureRecognizers?.forEach { $0.isEnabled = target != nil } }
+        rowTargets = items.map { $0.page }
         alertRows.showRows(items) { (row: KeyValueRow, item) in row.set(item.alert.what, item.alert.detail, alert: true) }
         moreLabel.set(items.count > maxRows ? "+ \(items.count - maxRows) more · tap a name above to see its page" : "")
         moreLabel.isHidden = items.count <= maxRows
@@ -211,7 +204,7 @@ final class SummaryPageViewController: DashboardPageViewController {
     /// How old the forecast is: current within one fetch interval (plus a minute's
     /// slack for the fetch itself), then minutes up to two hours, then hours up to four.
     private func weatherAgeText(now: Date) -> String {
-        guard let updated = weatherUpdated else {
+        guard let updated = lastSuccess else {
             return fetching ? "Loading weather data…" : "No weather data"
         }
         let minutes = Int(now.timeIntervalSince(updated) / 60)
@@ -284,8 +277,8 @@ final class SummaryPageViewController: DashboardPageViewController {
     @objc private func rowTapped(_ recognizer: UITapGestureRecognizer) {
         let rows = alertRows.arrangedSubviews.compactMap { $0 as? KeyValueRow }
         guard let view = recognizer.view as? KeyValueRow, let index = rows.firstIndex(of: view),
-              index < rowTargets.count, let page = rowTargets[index] else { return }
-        openPage?(page)
+              index < rowTargets.count else { return }
+        openPage?(rowTargets[index])
     }
 
     @objc private func nameTapped(_ recognizer: UITapGestureRecognizer) {

@@ -438,11 +438,15 @@ final class ModelTests: XCTestCase {
 
     func testRejectedStepsTokenIsRed() {
         let error = ServiceError.api("unauthorized")
-        XCTAssertEqual(StepsClaudePageViewController.failureAlert(source: "Steps", noReading: true, error: error),
-                       PageAlert("Steps", "unauthorized"))
-        // With an earlier reading, its age turns red instead; without an error, it is still loading.
-        XCTAssertNil(StepsClaudePageViewController.failureAlert(source: "Steps", noReading: false, error: error))
-        XCTAssertNil(StepsClaudePageViewController.failureAlert(source: "Steps", noReading: true, error: nil))
+        let now = time(12)
+        func alert(age: TimeInterval?, stale: Bool = false, error: Error?) -> PageAlert? {
+            return StepsClaudePageViewController.sourceAlert("Steps", timestamp: age.map { now.addingTimeInterval(-$0) },
+                                                             stale: stale, error: error, now: now)
+        }
+        XCTAssertEqual(alert(age: nil, error: error), PageAlert("Steps", "unauthorized"))
+        XCTAssertNil(alert(age: nil, error: nil), "still loading")
+        XCTAssertNil(alert(age: 60, error: error), "with a reading, its age turns red instead")
+        XCTAssertEqual(alert(age: 3 * 3600, stale: true, error: error), PageAlert("Steps data", "3 hours old"))
     }
 
     func testMorningBrightnessAfterANightStart() {

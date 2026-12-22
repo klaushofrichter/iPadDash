@@ -56,6 +56,9 @@ final class KasaPlug {
         func finish(_ result: Result<[String: Any], Error>) {
             guard !finished else { return }
             finished = true
+            // The handler holds `finish`, which holds the connection: without this every
+            // request stayed in memory until the app restarted.
+            connection.stateUpdateHandler = nil
             connection.cancel()
             DispatchQueue.main.async { completion(result) }
         }
@@ -137,7 +140,7 @@ enum KasaSearch {
     /// status request) and completes on the main queue with the address of the
     /// plug called `name`, or nil if none answers to it.
     static func find(named name: String, completion: @escaping (String?) -> Void) {
-        guard let own = NetworkBatteryPageViewController.ipv4Address() else { return completion(nil) }
+        guard let own = Connectivity.ipv4Address() else { return completion(nil) }
         let group = DispatchGroup()
         var found: String?
         for host in neighbors(of: own) {

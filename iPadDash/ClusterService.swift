@@ -12,6 +12,8 @@ enum ClusterLimits {
     static let cronJobAge: TimeInterval = 26 * 3600
     static let certDays = 14.0
     static let sampleAge: TimeInterval = 30 * 60    // Alloy stopped reporting
+
+    static func isHigh(_ pct: Double?) -> Bool { return (pct ?? 0) > usagePct }
 }
 
 struct ServiceProbe {
@@ -46,6 +48,7 @@ struct ClusterSnapshot {
     enum Query { case sampleAge, backup, services }
 
     var servicesDown: [ServiceProbe] { return services.filter { !$0.up } }
+    var lateCronJobs: [CronJobRun] { return cronJobs.filter { $0.age > ClusterLimits.cronJobAge } }
     /// No recent samples; not when that query itself failed.
     var stale: Bool { return !failed.contains(.sampleAge) && (sampleAge ?? .infinity) > ClusterLimits.sampleAge }
 
@@ -61,7 +64,7 @@ struct ClusterSnapshot {
         if stale { alerts.append(PageAlert("Cluster metrics", sampleAge.map { "\(ageText($0)) old" } ?? "none")) }
         alerts += servicesDown.map { PageAlert("Down: \($0.name)") }
         for (name, pct) in [("CPU", cpuPct), ("Memory", memPct), ("Disk", diskPct)] {
-            if let pct = pct, pct > ClusterLimits.usagePct { alerts.append(PageAlert("Cluster \(name)", "\(Int(pct))%")) }
+            if let pct = pct, ClusterLimits.isHigh(pct) { alerts.append(PageAlert("Cluster \(name)", "\(Int(pct))%")) }
         }
         if let age = backupAge {
             if age > ClusterLimits.backupAge { alerts.append(PageAlert("Backup", "\(ageText(age)) ago")) }
@@ -71,8 +74,7 @@ struct ClusterSnapshot {
         if let days = certMinDays, days < ClusterLimits.certDays {
             alerts.append(PageAlert("Certificate \(certMinName ?? "")", "\(Int(days)) d"))
         }
-        alerts += cronJobs.filter { $0.age > ClusterLimits.cronJobAge }
-            .map { PageAlert("CronJob \($0.name)", "\(ageText($0.age)) ago") }
+        alerts += lateCronJobs.map { PageAlert("CronJob \($0.name)", "\(ageText($0.age)) ago") }
         return alerts
     }
 }

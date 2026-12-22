@@ -25,7 +25,7 @@ final class UsageBarView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func configure(percent: Double?) {
-        let high = (percent ?? 0) > ClusterLimits.usagePct
+        let high = ClusterLimits.isHigh(percent)
         valueLabel.set(percent.map { "\(Int($0.rounded()))%" } ?? "n/a")
         valueLabel.alert = high
         nameLabel.alert = high
@@ -88,10 +88,10 @@ final class LoadPanelView: PanelView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func configure(with snapshot: ClusterSnapshot, now: Date) {
-        alerting = snapshot.stale
+        freshnessLabel.alert = snapshot.stale
         let peak = [snapshot.cpuPct, snapshot.memPct, snapshot.diskPct].compactMap { $0 }.max()
-        heroLabel.set(peak.map { $0 > ClusterLimits.usagePct ? "High load" : "Normal" } ?? "n/a")
-        heroLabel.alert = (peak ?? 0) > ClusterLimits.usagePct
+        heroLabel.set(peak.map { ClusterLimits.isHigh($0) ? "High load" : "Normal" } ?? "n/a")
+        heroLabel.alert = ClusterLimits.isHigh(peak)
         cpu.configure(percent: snapshot.cpuPct)
         memory.configure(percent: snapshot.memPct)
         disk.configure(percent: snapshot.diskPct)
@@ -275,7 +275,7 @@ final class GraphBlockView: UIView {
 
     func configure(history: [(Date, Double)], current: Double?) {
         let peak = history.map { $0.1 }.max()
-        let high = (current ?? 0) > ClusterLimits.usagePct
+        let high = ClusterLimits.isHigh(current)
         let now = current.map { "now \(Int($0.rounded()))%" } ?? "now n/a"
         let peakText = peak.map { " · 24 h peak \(Int($0.rounded()))%" } ?? ""
         caption.set(name, now + peakText, alert: high)

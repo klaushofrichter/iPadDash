@@ -324,6 +324,7 @@ class PanelView: UIView {
     let body = UIStackView()
     let titleLabel = SpacedLabel(font: font(26, .bold), kern: 2)
     let heroLabel = SpacedLabel(font: font(36, .heavy))
+    /// Red when the data is stale, and only this line, so the cause is visible.
     let freshnessLabel = SpacedLabel(font: font(24), kern: 1)
 
     init(title: String) {
@@ -353,12 +354,6 @@ class PanelView: UIView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    /// Stale data: only the freshness line turns red, so the cause is visible;
-    /// the page still counts it as an alert.
-    var alerting = false {
-        didSet { freshnessLabel.alert = alerting }
-    }
 
     func showError(_ message: String) {
         heroLabel.set("—")
@@ -401,7 +396,7 @@ final class StepsPanelView: PanelView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func configure(with summary: StepsSummary) {
-        alerting = summary.stale
+        freshnessLabel.alert = summary.stale
         heroLabel.set(summary.hero)
         stepsLabel.set("\(summary.steps)")
         gauge.pacePct = summary.pacePct
@@ -427,7 +422,7 @@ final class ClaudePanelView: PanelView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func configure(with summary: ClaudeSummary) {
-        alerting = summary.stale
+        freshnessLabel.alert = summary.stale
         heroLabel.set(summary.hero)
         heroLabel.alert = summary.weekly.alert   // the hero reports the weekly window
         weeklyView.configure(with: summary.weekly)

@@ -72,9 +72,8 @@ final class ClusterPageViewController: DashboardPageViewController {
             } else {
                 certRow.set("Certificates", "n/a")
             }
-            let lateJobs = s.cronJobs.filter { $0.age > ClusterLimits.cronJobAge }
             let jobs = s.cronJobs.map { "\($0.name) \(ageText($0.age))" }.joined(separator: " · ")
-            cronRow.set("CronJobs", jobs.isEmpty ? "n/a" : jobs, alert: !lateJobs.isEmpty)
+            cronRow.set("CronJobs", jobs.isEmpty ? "n/a" : jobs, alert: !s.lateCronJobs.isEmpty)
         } else {
             let message = lastError?.localizedDescription ?? (fetching ? "loading…" : "")
             loadPanel.showError(message)

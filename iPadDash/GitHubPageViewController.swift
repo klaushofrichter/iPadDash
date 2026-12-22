@@ -14,7 +14,6 @@ final class GitHubPageViewController: DashboardPageViewController {
 
     private let service = GitHubService()
     private var snapshot: GitHubSnapshot?
-    private var lastSuccess: Date?
 
     private let openRows = UIStackView()
     private let moreOpenLabel = SpacedLabel(font: font(32), alpha: 0.6)
@@ -95,21 +94,15 @@ final class GitHubPageViewController: DashboardPageViewController {
 
     override func load(completion: @escaping () -> Void) {
         service.fetchSnapshot { result in
-            switch result {
-            case .success(var snapshot):
-                #if DEBUG
-                // IPADDASH_GITHUB_OPEN=<n> pretends n made-up pull requests are open,
-                // the oldest 3 days old.
-                if let n = ProcessInfo.processInfo.environment["IPADDASH_GITHUB_OPEN"].flatMap(Int.init) {
-                    snapshot = GitHubPageViewController.demo(open: n, into: snapshot)
-                }
-                #endif
-                self.snapshot = snapshot
-                self.lastError = nil
-                self.lastSuccess = Date()
-            case .failure(let error):
-                self.lastError = error
+            #if DEBUG
+            // IPADDASH_GITHUB_OPEN=<n> pretends n made-up pull requests are open,
+            // the oldest 3 days old.
+            let result = result.map { snapshot -> GitHubSnapshot in
+                guard let n = ProcessInfo.processInfo.environment["IPADDASH_GITHUB_OPEN"].flatMap(Int.init) else { return snapshot }
+                return GitHubPageViewController.demo(open: n, into: snapshot)
             }
+            #endif
+            result.store(in: &self.snapshot, error: &self.lastError)
             completion()
         }
     }
