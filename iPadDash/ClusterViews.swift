@@ -97,7 +97,7 @@ final class LoadPanelView: PanelView {
         disk.configure(percent: snapshot.diskPct)
         let load = snapshot.load.map { String(format: "%.2f", $0) }.joined(separator: " · ")
         loadLabel.set(load.isEmpty ? "load n/a" : "load \(load)")
-        freshnessLabel.set(snapshot.sampleAge.map { freshnessText(since: now.addingTimeInterval(-$0), now: now) } ?? "no data")
+        freshnessLabel.set(snapshot.sampleAge.map { freshnessText(since: now.addingTimeInterval(-$0), now: now) } ?? (snapshot.failed.contains(.sampleAge) ? "not read" : "no data"))
     }
 }
 
@@ -116,7 +116,6 @@ final class ServicesPanelView: PanelView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func configure(with snapshot: ClusterSnapshot) {
-        alerting = snapshot.stale
         let down = snapshot.servicesDown.count
         let total = snapshot.services.count
         heroLabel.set(total == 0 ? "n/a" : "\(total - down) / \(total) up")
@@ -125,7 +124,7 @@ final class ServicesPanelView: PanelView {
         list.showRows(snapshot.services, make: { KeyValueRow(size: 15) }) { row, probe in
             row.set(probe.name, probe.up ? "up" : "down", alert: !probe.up)
         }
-        freshnessLabel.set(down == 0 ? "all reachable" : "\(down) not reachable")
+        freshnessLabel.set(total == 0 ? "no data" : down == 0 ? "all reachable" : "\(down) not reachable")
         freshnessLabel.alert = down > 0
     }
 }

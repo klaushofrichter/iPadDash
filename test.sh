@@ -9,6 +9,11 @@ actual=$(./deploy.sh --show-settings silver 'chargePlug=Window lights' --check b
 [ "$actual" = "$expected" ] || {
     printf 'error: deploy.sh settings\nexpected:\n%s\nactual:\n%s\n' "$expected" "$actual" >&2; exit 1; }
 echo "deploy.sh settings: ok"
+# `deploy.sh all` names the iPads that didn't answer (a stub stands in for the iPads).
+actual=$(. ./ipad-select.sh; ipad_color() { echo "$1"; }
+    echo "[$(missing_ipads silver black)] [$(missing_ipads silver)] [$(missing_ipads black unknown)]")
+[ "$actual" = "[] [black] [silver]" ] || { echo "error: missing_ipads: $actual" >&2; exit 1; }
+echo "missing iPads: ok"
 sim=${SIMULATOR:-$(xcrun simctl list devices available | grep '^ *iPad' |
     grep -oE '[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}' | head -1)}
 [ -n "$sim" ] || { echo "error: no iPad simulator installed" >&2; exit 1; }

@@ -40,6 +40,12 @@ final class NightScreen {
         clock.text = timeOfDayFormatter.string(from: Date())
     }
 
+    /// The brightness to go back to. An app started at night finds the screen still
+    /// dark from the last run: then what the room called for last, not that.
+    static func morningBrightness(saved: CGFloat, level: CGFloat) -> CGFloat {
+        return saved < 0.05 ? AmbientLight.brightness(for: level) : saved
+    }
+
     private func show() {
         isActive = true
         AmbientLight.shared.paused = true   // the night sets its own brightness
@@ -55,7 +61,9 @@ final class NightScreen {
         isActive = false
         // Back to the brightness before the night first: the camera sample that
         // follows can fail, and must not leave the screen dark all day.
-        if let brightness = dayBrightness { UIScreen.main.brightness = brightness }
+        if let saved = dayBrightness {
+            UIScreen.main.brightness = NightScreen.morningBrightness(saved: saved, level: AmbientLight.shared.level)
+        }
         AmbientLight.shared.paused = false   // samples the room again
         guard let window = window else { return }
         UIView.animate(withDuration: 1.5, animations: { window.alpha = 0 }) { _ in

@@ -83,7 +83,15 @@ final class StepsClaudePageViewController: DashboardPageViewController {
         var alerts: [PageAlert] = []
         if stepsPanel.alerting, let r = stepsReading { alerts.append(PageAlert("Steps", age: now.timeIntervalSince(r.timestamp))) }
         if claudePanel.alerting, let r = claudeReading { alerts.append(PageAlert("Claude", age: now.timeIntervalSince(r.timestamp))) }
+        // Without a reading there is nothing to go stale: the failure itself is red.
+        alerts += [("Steps", stepsReading == nil, stepsError), ("Claude", claudeReading == nil, claudeError)]
+            .compactMap(StepsClaudePageViewController.failureAlert)
         alerts += claude?.usageAlerts ?? []
         self.alerts = alerts
+    }
+
+    /// The red item for a source that failed and has no earlier reading to show.
+    static func failureAlert(source: String, noReading: Bool, error: Error?) -> PageAlert? {
+        return noReading ? error.map { PageAlert(source, error: $0) } : nil
     }
 }

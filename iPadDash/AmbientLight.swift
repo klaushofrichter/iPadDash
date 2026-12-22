@@ -143,7 +143,8 @@ final class AmbientLight {
         }
     }
 
-    private func record(lux: Double) {
+    func record(lux: Double) {   // internal for tests
+        guard isOn else { return }   // switched off while the camera was measuring
         lastLux = lux
         lastReading = Date()
         unavailableReason = nil

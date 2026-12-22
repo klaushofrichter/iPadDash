@@ -414,4 +414,58 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(AmbientLight.brightness(for: 0), 0.1, accuracy: 0.001)
         XCTAssertEqual(AmbientLight.brightness(for: 1), 0.9, accuracy: 0.001, "switching off leaves this")
     }
+
+    // MARK: - Review fixes (2026-12-22)
+
+    func testFailedClusterQueriesAreNotGoodNews() {
+        var before = ClusterSnapshot()
+        before.services = [ServiceProbe(name: "cams", up: false)]
+        var s = ClusterSnapshot()
+        s.failed = [.services, .sampleAge]
+        XCTAssertFalse(s.stale, "a failed query is not old data")
+        s.keepServices(from: before)
+        XCTAssertEqual(s.servicesDown.map { $0.name }, ["cams"], "a service that is down stays listed")
+        s = ClusterSnapshot()
+        s.keepServices(from: before)
+        XCTAssertTrue(s.services.isEmpty, "an answer without services counts")
+
+        let panel = ServicesPanelView()
+        panel.configure(with: ClusterSnapshot())
+        XCTAssertEqual(panel.freshnessLabel.text, "no data", "read \"all reachable\"")
+        panel.configure(with: before)
+        XCTAssertEqual(panel.freshnessLabel.text, "1 not reachable")
+    }
+
+    func testRejectedStepsTokenIsRed() {
+        let error = ServiceError.api("unauthorized")
+        XCTAssertEqual(StepsClaudePageViewController.failureAlert(source: "Steps", noReading: true, error: error),
+                       PageAlert("Steps", "unauthorized"))
+        // With an earlier reading, its age turns red instead; without an error, it is still loading.
+        XCTAssertNil(StepsClaudePageViewController.failureAlert(source: "Steps", noReading: false, error: error))
+        XCTAssertNil(StepsClaudePageViewController.failureAlert(source: "Steps", noReading: true, error: nil))
+    }
+
+    func testMorningBrightnessAfterANightStart() {
+        XCTAssertEqual(NightScreen.morningBrightness(saved: 0.5, level: 0.2), 0.5, accuracy: 0.001)
+        XCTAssertEqual(NightScreen.morningBrightness(saved: 0, level: 1), 0.9, accuracy: 0.001,
+                       "0 is the night's own brightness, left from the last run")
+    }
+
+    func testLateReadingAfterSwitchingAmbientLightOff() {
+        let before = Settings.ambientInterval
+        defer { Settings.ambientInterval = before }
+        Settings.ambientInterval = 0
+        let light = AmbientLight()
+        light.record(lux: 3)
+        XCTAssertEqual(light.level, 1, "off means full brightness colors")
+        XCTAssertNil(light.lastLux)
+    }
+
+    func testPlugRefusalIsAFailure() {
+        let command = KasaPlug.relay(false)
+        XCTAssertNil(KasaPlug.refusal(of: command, in: ["system": ["set_relay_state": ["err_code": 0]]]))
+        XCTAssertNil(KasaPlug.refusal(of: command, in: [:]))
+        XCTAssertEqual(KasaPlug.refusal(of: command, in: ["system": ["set_relay_state": ["err_code": -3]]])?.localizedDescription,
+                       "plug refused set_relay_state (-3)")
+    }
 }

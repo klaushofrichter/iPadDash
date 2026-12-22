@@ -66,7 +66,15 @@ if [ -z "$CHECK" ] && [ -z "$DIRTY" ]; then
     fi
     command -v gh >/dev/null || { echo "error: the GitHub CLI (gh) is needed for the release" >&2; exit 1; }
 fi
+failed=""
 [ -n "$CHECK" ] || udids=$(select_ipads "$IPAD")
+if [ -z "$CHECK" ] && [ "$IPAD" = all ]; then
+    # "all" installs on the iPads that answer; one that doesn't is reported, not forgotten.
+    for color in $(missing_ipads $udids); do
+        echo "warning: the $color iPad is not reachable; going on without it" >&2
+        failed="$failed $color iPad"
+    done
+fi
 MIN_OS=12.0
 CONFIG=${CONFIG:-Release}
 DERIVED=build
@@ -145,12 +153,12 @@ identity=$(codesign -dvv "$APP" 2>&1 | sed -n 's/^Authority=\(Apple Development.
 codesign -d --entitlements :- "$APP" > "$DERIVED/entitlements.plist" 2>/dev/null
 codesign -f -s "$identity" --entitlements "$DERIVED/entitlements.plist" "$APP"
 
-rm -rf "$DERIVED/ipa" && mkdir -p "$DERIVED/ipa/Payload"
+# The old archive too: zip would add to it, and keep files the app no longer has.
+rm -rf "$DERIVED/ipa" "$DERIVED/iPadDash.ipa" && mkdir -p "$DERIVED/ipa/Payload"
 cp -R "$APP" "$DERIVED/ipa/Payload/"
 (cd "$DERIVED/ipa" && zip -qr ../iPadDash.ipa Payload)
 bundle_id=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist")
 DDI_DIR=${DDI_DIR:-$HOME/Library/Developer/iPadDash-DDI/12.4}
-failed=""
 for udid in $udids; do
     link=$(ipad_link "$udid")
     name="$(ipad_color "$udid") iPad"
@@ -169,11 +177,14 @@ for udid in $udids; do
     # stays mounted until the iPad reboots.
     if ! ideviceimagemounter $link -u "$udid" list 2>/dev/null | grep -q ImageSignature; then
         if [ ! -f "$DDI_DIR/DeveloperDiskImage.dmg" ]; then
-            echo "Not launched: no developer disk image in $DDI_DIR"
+            echo "Not launched on the $name: no developer disk image in $DDI_DIR"
             continue
         fi
-        ideviceimagemounter $link -u "$udid" mount "$DDI_DIR/DeveloperDiskImage.dmg" \
-            "$DDI_DIR/DeveloperDiskImage.dmg.signature" >/dev/null
+        if ! ideviceimagemounter $link -u "$udid" mount "$DDI_DIR/DeveloperDiskImage.dmg" \
+            "$DDI_DIR/DeveloperDiskImage.dmg.signature" >/dev/null; then
+            echo "Not launched on the $name: the developer disk image did not mount (is it locked?)" >&2
+            continue
+        fi
     fi
     idevicedebug $link -u "$udid" --detach run "$bundle_id" "$@" && echo "Launched on the $name"
 done
