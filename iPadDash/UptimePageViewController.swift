@@ -21,22 +21,20 @@ final class UptimePageViewController: DashboardPageViewController {
 
     override func load(completion: @escaping () -> Void) {
         service.fetchMonitors { result in
-            switch result {
-            case .success(var monitors):
-                #if DEBUG
-                // IPADDASH_UPTIME_DOWN=<index> pretends that monitor went down 12 minutes ago.
-                if let i = ProcessInfo.processInfo.environment["IPADDASH_UPTIME_DOWN"].flatMap(Int.init),
-                   monitors.indices.contains(i) {
-                    let m = monitors[i]
-                    monitors[i] = UptimeMonitor(name: m.name, status: .down, uptime30: m.uptime30,
-                                                daily: m.daily.dropLast() + [98.5],
-                                                downSince: Date().addingTimeInterval(-12 * 60))
-                }
-                #endif
-                self.monitors = monitors
-                self.lastError = nil
-            case .failure(let error): self.lastError = error
+            #if DEBUG
+            // IPADDASH_UPTIME_DOWN=<index> pretends that monitor went down 12 minutes ago.
+            let result = result.map { monitors -> [UptimeMonitor] in
+                guard let i = ProcessInfo.processInfo.environment["IPADDASH_UPTIME_DOWN"].flatMap(Int.init),
+                      monitors.indices.contains(i) else { return monitors }
+                var monitors = monitors
+                let m = monitors[i]
+                monitors[i] = UptimeMonitor(name: m.name, status: .down, uptime30: m.uptime30,
+                                            daily: m.daily.dropLast() + [98.5],
+                                            downSince: Date().addingTimeInterval(-12 * 60))
+                return monitors
             }
+            #endif
+            result.store(in: &self.monitors, error: &self.lastError)
             completion()
         }
     }

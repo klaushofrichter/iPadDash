@@ -25,7 +25,7 @@ final class UsageBarView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func configure(percent: Double?) {
-        let high = (percent ?? 0) > ClusterLimits.usagePct
+        let high = ClusterLimits.isHigh(percent)
         valueLabel.set(percent.map { "\(Int($0.rounded()))%" } ?? "n/a")
         valueLabel.alert = high
         nameLabel.alert = high
@@ -88,16 +88,16 @@ final class LoadPanelView: PanelView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func configure(with snapshot: ClusterSnapshot, now: Date) {
-        alerting = snapshot.stale
+        freshnessLabel.alert = snapshot.stale
         let peak = [snapshot.cpuPct, snapshot.memPct, snapshot.diskPct].compactMap { $0 }.max()
-        heroLabel.set(peak.map { $0 > ClusterLimits.usagePct ? "High load" : "Normal" } ?? "n/a")
-        heroLabel.alert = (peak ?? 0) > ClusterLimits.usagePct
+        heroLabel.set(peak.map { ClusterLimits.isHigh($0) ? "High load" : "Normal" } ?? "n/a")
+        heroLabel.alert = ClusterLimits.isHigh(peak)
         cpu.configure(percent: snapshot.cpuPct)
         memory.configure(percent: snapshot.memPct)
         disk.configure(percent: snapshot.diskPct)
         let load = snapshot.load.map { String(format: "%.2f", $0) }.joined(separator: " · ")
         loadLabel.set(load.isEmpty ? "load n/a" : "load \(load)")
-        freshnessLabel.set(snapshot.sampleAge.map { freshnessText(since: now.addingTimeInterval(-$0), now: now) } ?? "no data")
+        freshnessLabel.set(snapshot.sampleAge.map { freshnessText(since: now.addingTimeInterval(-$0), now: now) } ?? (snapshot.failed.contains(.sampleAge) ? "not read" : "no data"))
     }
 }
 
@@ -116,7 +116,6 @@ final class ServicesPanelView: PanelView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func configure(with snapshot: ClusterSnapshot) {
-        alerting = snapshot.stale
         let down = snapshot.servicesDown.count
         let total = snapshot.services.count
         heroLabel.set(total == 0 ? "n/a" : "\(total - down) / \(total) up")
@@ -125,7 +124,7 @@ final class ServicesPanelView: PanelView {
         list.showRows(snapshot.services, make: { KeyValueRow(size: 15) }) { row, probe in
             row.set(probe.name, probe.up ? "up" : "down", alert: !probe.up)
         }
-        freshnessLabel.set(down == 0 ? "all reachable" : "\(down) not reachable")
+        freshnessLabel.set(total == 0 ? "no data" : down == 0 ? "all reachable" : "\(down) not reachable")
         freshnessLabel.alert = down > 0
     }
 }
@@ -276,7 +275,7 @@ final class GraphBlockView: UIView {
 
     func configure(history: [(Date, Double)], current: Double?) {
         let peak = history.map { $0.1 }.max()
-        let high = (current ?? 0) > ClusterLimits.usagePct
+        let high = ClusterLimits.isHigh(current)
         let now = current.map { "now \(Int($0.rounded()))%" } ?? "now n/a"
         let peakText = peak.map { " · 24 h peak \(Int($0.rounded()))%" } ?? ""
         caption.set(name, now + peakText, alert: high)

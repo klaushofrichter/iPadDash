@@ -67,8 +67,9 @@ final class StepsClaudePageViewController: DashboardPageViewController {
     override func render() {
         let now = Date()
         // Keep showing the last good reading on a failed fetch; its freshness line ages on its own.
-        if let reading = stepsReading {
-            stepsPanel.configure(with: StepsSummary(reading: reading, now: now))
+        let steps = stepsReading.map { StepsSummary(reading: $0, now: now) }
+        if let steps = steps {
+            stepsPanel.configure(with: steps)
         } else {
             stepsPanel.showError(stepsError?.localizedDescription ?? "loading…")
         }
@@ -80,10 +81,18 @@ final class StepsClaudePageViewController: DashboardPageViewController {
         }
 
         showStatus(error: stepsError ?? claudeError, hasData: stepsReading != nil || claudeReading != nil)
-        var alerts: [PageAlert] = []
-        if stepsPanel.alerting, let r = stepsReading { alerts.append(PageAlert("Steps", age: now.timeIntervalSince(r.timestamp))) }
-        if claudePanel.alerting, let r = claudeReading { alerts.append(PageAlert("Claude", age: now.timeIntervalSince(r.timestamp))) }
-        alerts += claude?.usageAlerts ?? []
-        self.alerts = alerts
+        alerts = [
+            StepsClaudePageViewController.sourceAlert("Steps", timestamp: stepsReading?.timestamp,
+                                                      stale: steps?.stale ?? false, error: stepsError, now: now),
+            StepsClaudePageViewController.sourceAlert("Claude", timestamp: claudeReading?.timestamp,
+                                                      stale: claude?.stale ?? false, error: claudeError, now: now),
+        ].compactMap { $0 } + (claude?.usageAlerts ?? [])
+    }
+
+    /// The red item for a source: its reading is old, or its fetch failed and there is
+    /// no reading that could get old.
+    static func sourceAlert(_ source: String, timestamp: Date?, stale: Bool, error: Error?, now: Date) -> PageAlert? {
+        guard let timestamp = timestamp else { return error.map { PageAlert(source, error: $0) } }
+        return stale ? PageAlert(source, age: now.timeIntervalSince(timestamp)) : nil
     }
 }

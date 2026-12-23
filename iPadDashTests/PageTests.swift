@@ -123,10 +123,12 @@ final class PageTests: XCTestCase {
         page.loadViewIfNeeded()
         page.lastError = ServiceError.badResponse
         page.finishLoad()
+        XCTAssertNil(page.lastSuccess)
         XCTAssertNotNil(page.retryTimer, "a failure arms the retry")
         page.reloadNow()
         page.lastError = nil
         page.finishLoad()
+        XCTAssertNotNil(page.lastSuccess)
         XCTAssertFalse(page.retryTimer?.isValid ?? false, "a fetch cancels it, and a success doesn't arm another")
     }
 
@@ -222,14 +224,8 @@ final class PageTests: XCTestCase {
     }
 
     func testSummaryGoesBackAndForthWithTheRedItems() {
-        let source = FakePage()
-        let page = SummaryPageViewController()
-        page.sources = [source]
-        page.loadViewIfNeeded()
-        let now = Date()
-        page.forecast = WeatherForecast(hours: (0..<12).map {
-            HourlyTemperature(time: now.addingTimeInterval(Double($0) * 3600), celsius: 15 + Double($0))
-        })
+        let page = summary(redItems: 0)
+        let source = page.sources[0]
         XCTAssertEqual(sectionCounts(page, passes: 1), [4])
         let clear = page.lowerArea.frame.minY
         source.alerts = (0..<9).map { PageAlert("Item \($0)", "red") }

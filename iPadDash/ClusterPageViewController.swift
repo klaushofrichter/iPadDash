@@ -42,7 +42,9 @@ final class ClusterPageViewController: DashboardPageViewController {
 
     override func load(completion: @escaping () -> Void) {
         service.fetchSnapshot { result in
+            let previous = self.snapshot
             result.store(in: &self.snapshot, error: &self.lastError)
+            self.snapshot?.keepServices(from: previous)
             completion()
         }
     }
@@ -58,7 +60,8 @@ final class ClusterPageViewController: DashboardPageViewController {
             if let age = s.backupAge {
                 backupRow.set("Backup (Velero)", "\(ageText(age)) ago", alert: age > ClusterLimits.backupAge)
             } else {
-                backupRow.set("Backup (Velero)", "n/a", alert: true)
+                let failed = s.failed.contains(.backup)
+                backupRow.set("Backup (Velero)", failed ? "not read" : "n/a", alert: !failed)
             }
             if let days = s.certMinDays {
                 let soonest = s.certMinName.map { name -> String in
@@ -69,9 +72,8 @@ final class ClusterPageViewController: DashboardPageViewController {
             } else {
                 certRow.set("Certificates", "n/a")
             }
-            let lateJobs = s.cronJobs.filter { $0.age > ClusterLimits.cronJobAge }
             let jobs = s.cronJobs.map { "\($0.name) \(ageText($0.age))" }.joined(separator: " · ")
-            cronRow.set("CronJobs", jobs.isEmpty ? "n/a" : jobs, alert: !lateJobs.isEmpty)
+            cronRow.set("CronJobs", jobs.isEmpty ? "n/a" : jobs, alert: !s.lateCronJobs.isEmpty)
         } else {
             let message = lastError?.localizedDescription ?? (fetching ? "loading…" : "")
             loadPanel.showError(message)

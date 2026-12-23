@@ -36,6 +36,14 @@ is_ipad() {
     [ "$class" = iPad ]
 }
 
+# The colors of our iPads that are not among these UDIDs, for "all".
+missing_ipads() {
+    colors=$(for u in "$@"; do ipad_color "$u"; done)
+    for color in silver black; do
+        echo "$colors" | grep -qx "$color" || echo "$color"
+    done
+}
+
 select_ipads() {
     connected=$( (idevice_id -l; idevice_id -n) | sort -u | while read -r u; do if is_ipad "$u"; then echo "$u"; fi; done)
     [ -n "$connected" ] || { echo "error: no iPad connected over USB or Wi-Fi" >&2; return 1; }

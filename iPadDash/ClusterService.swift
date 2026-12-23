@@ -12,6 +12,8 @@ enum ClusterLimits {
     static let cronJobAge: TimeInterval = 26 * 3600
     static let certDays = 14.0
     static let sampleAge: TimeInterval = 30 * 60    // Alloy stopped reporting
+
+    static func isHigh(_ pct: Double?) -> Bool { return (pct ?? 0) > usagePct }
 }
 
 struct ServiceProbe {
@@ -43,18 +45,26 @@ struct ClusterSnapshot {
     /// Queries that failed this time: their alerts are left out rather than read as
     /// "none" or "n/a" (the page shows the fetch error instead).
     var failed: Set<Query> = []
-    enum Query { case sampleAge, backup }
+    enum Query { case sampleAge, backup, services }
 
     var servicesDown: [ServiceProbe] { return services.filter { !$0.up } }
-    var stale: Bool { return (sampleAge ?? .infinity) > ClusterLimits.sampleAge }
+    var lateCronJobs: [CronJobRun] { return cronJobs.filter { $0.age > ClusterLimits.cronJobAge } }
+    /// No recent samples; not when that query itself failed.
+    var stale: Bool { return !failed.contains(.sampleAge) && (sampleAge ?? .infinity) > ClusterLimits.sampleAge }
+
+    /// Keeps the services last seen when this time's query for them failed, so a
+    /// service that is down stays listed.
+    mutating func keepServices(from previous: ClusterSnapshot?) {
+        if failed.contains(.services), let previous = previous { services = previous.services }
+    }
 
     /// Everything the cluster page draws in red (same limits as the page).
     var attention: [PageAlert] {
         var alerts: [PageAlert] = []
-        if stale && !failed.contains(.sampleAge) { alerts.append(PageAlert("Cluster metrics", sampleAge.map { "\(ageText($0)) old" } ?? "none")) }
+        if stale { alerts.append(PageAlert("Cluster metrics", sampleAge.map { "\(ageText($0)) old" } ?? "none")) }
         alerts += servicesDown.map { PageAlert("Down: \($0.name)") }
         for (name, pct) in [("CPU", cpuPct), ("Memory", memPct), ("Disk", diskPct)] {
-            if let pct = pct, pct > ClusterLimits.usagePct { alerts.append(PageAlert("Cluster \(name)", "\(Int(pct))%")) }
+            if let pct = pct, ClusterLimits.isHigh(pct) { alerts.append(PageAlert("Cluster \(name)", "\(Int(pct))%")) }
         }
         if let age = backupAge {
             if age > ClusterLimits.backupAge { alerts.append(PageAlert("Backup", "\(ageText(age)) ago")) }
@@ -64,8 +74,7 @@ struct ClusterSnapshot {
         if let days = certMinDays, days < ClusterLimits.certDays {
             alerts.append(PageAlert("Certificate \(certMinName ?? "")", "\(Int(days)) d"))
         }
-        alerts += cronJobs.filter { $0.age > ClusterLimits.cronJobAge }
-            .map { PageAlert("CronJob \($0.name)", "\(ageText($0.age)) ago") }
+        alerts += lateCronJobs.map { PageAlert("CronJob \($0.name)", "\(ageText($0.age)) ago") }
         return alerts
     }
 }
@@ -123,7 +132,7 @@ final class ClusterService {
             let order = ["node_load1", "node_load5", "node_load15"]
             snapshot.load = order.compactMap { name in samples.first { $0.labels["__name__"] == name }?.value }
         }
-        instant("app_probe_success{\(c)}") { samples in
+        tracked(.services, "app_probe_success{\(c)}") { samples in
             snapshot.services = samples
                 .map { ServiceProbe(name: $0.labels["service"] ?? $0.labels["namespace"] ?? "?", up: $0.value >= 1) }
                 .sorted { $0.name < $1.name }
@@ -152,7 +161,8 @@ final class ClusterService {
         }
 
         group.notify {
-            if cached == nil, !snapshot.cpuHistory.isEmpty || !snapshot.memHistory.isEmpty {
+            // Only when both arrived: an empty graph isn't kept for ten minutes.
+            if cached == nil, !snapshot.cpuHistory.isEmpty, !snapshot.memHistory.isEmpty {
                 self.history = (Date(), snapshot.cpuHistory, snapshot.memHistory)
             }
             if group.successes == 0, let error = group.firstError {

@@ -317,6 +317,8 @@ a key is missing. To build your own dashboard, see
    ```
 
    With several iPads, name one by its color or use `all`: `./deploy.sh black`.
+   With `all`, an iPad that doesn't answer is named and the script ends with an error,
+   after installing on the others and making the release.
    Settings can be passed along: `./deploy.sh black chargePlug=Garland`, with
    quotes around a value that has spaces: `chargePlug="Window lights"`.
 

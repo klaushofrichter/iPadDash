@@ -32,8 +32,6 @@ final class AboutViewController: UIViewController, UITextFieldDelegate, UIGestur
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let info = Bundle.main.infoDictionary ?? [:]
-        let version = info["CFBundleShortVersionString"] as? String ?? "?"
         func status(_ keys: String...) -> String {
             return keys.allSatisfy { Secrets.string($0) != nil } ? "configured" : "missing"
         }
@@ -41,7 +39,7 @@ final class AboutViewController: UIViewController, UITextFieldDelegate, UIGestur
         let title = SpacedLabel(font: font(32, .bold), kern: 2)
         title.set("SETTINGS")
         let appLine = SpacedLabel(font: font(20))
-        appLine.set("iPadDash \(version)")
+        appLine.set("iPadDash \(VersionCheck.shared.installed)")
 
         intervalControl.selectedSegmentIndex = Settings.refreshIntervals.firstIndex(of: Settings.refreshInterval)!
         intervalControl.addTarget(self, action: #selector(intervalChanged), for: .valueChanged)

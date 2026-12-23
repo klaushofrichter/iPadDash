@@ -66,6 +66,8 @@ class DashboardPageViewController: UIViewController {
     private(set) var fetching = false
     /// When the last attempt finished, successful or not.
     private(set) var lastFetch: Date?
+    /// When a fetch last left no `lastError` (a page that doesn't set that can't use this).
+    private(set) var lastSuccess: Date?
     private var fetchTimer: Timer?
     /// Set once the page shows `showStatus` in its title bar (so "refreshing…" fits there).
     private var usesStatusLine = false
@@ -161,6 +163,7 @@ class DashboardPageViewController: UIViewController {
         load {
             self.fetching = false
             self.lastFetch = Date()
+            if self.lastError == nil { self.lastSuccess = self.lastFetch }
             if self.lastError != nil, let fixed = self.fixedFetchInterval, fixed > DashboardPageViewController.retryAfterFailure {
                 self.retrySoon()
             }

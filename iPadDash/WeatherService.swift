@@ -15,7 +15,6 @@ struct WeatherForecast {
 }
 
 final class WeatherService: NSObject, CLLocationManagerDelegate {
-    private let hours = SummaryPageViewController.hours + 3
     private let manager = CLLocationManager()
     private let geocoder = CLGeocoder()
     private var waiting: [(CLLocation?) -> Void] = []
@@ -33,8 +32,8 @@ final class WeatherService: NSObject, CLLocationManagerDelegate {
         manager.desiredAccuracy = kCLLocationAccuracyKilometer
     }
 
-    /// Completes on the main queue.
-    func fetchForecast(completion: @escaping (Result<WeatherForecast, Error>) -> Void) {
+    /// The next `hours` hours. Completes on the main queue.
+    func fetchForecast(hours: Int, completion: @escaping (Result<WeatherForecast, Error>) -> Void) {
         locate { location in
             guard let location = location else {
                 return completion(.failure(ServiceError.api(self.locationProblem)))
@@ -43,7 +42,7 @@ final class WeatherService: NSObject, CLLocationManagerDelegate {
             let c = location.coordinate
             let forecastURL = url(URL(string: "https://api.open-meteo.com/v1/forecast")!, query: [
                 "latitude": "\(c.latitude)", "longitude": "\(c.longitude)", "hourly": "temperature_2m",
-                "forecast_hours": "\(self.hours)", "timeformat": "unixtime", "timezone": "auto"])
+                "forecast_hours": "\(hours)", "timeformat": "unixtime", "timezone": "auto"])
             fetchJSON(URLRequest(url: forecastURL), errorKey: "reason") { result in
                 completion(result.flatMap { json in
                     guard let hourly = json["hourly"] as? [String: Any],

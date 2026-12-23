@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Network
 
@@ -179,6 +180,28 @@ final class Connectivity {
     /// "No network" · "25 minutes" during an outage.
     var outageAlert: PageAlert? {
         return outage.map { PageAlert("No network", durationText($0)) }
+    }
+
+    /// The iPad's own IPv4 address, Wi-Fi first.
+    static func ipv4Address() -> String? {
+        var first: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&first) == 0 else { return nil }
+        defer { freeifaddrs(first) }
+        var fallback: String?
+        var cursor = first
+        while let entry = cursor?.pointee {
+            defer { cursor = entry.ifa_next }
+            guard let addr = entry.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET) else { continue }
+            let name = String(cString: entry.ifa_name)
+            guard name != "lo0" else { continue }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(addr, socklen_t(addr.pointee.sa_len), &host, socklen_t(host.count),
+                              nil, 0, NI_NUMERICHOST) == 0 else { continue }
+            let text = String(cString: host)
+            if name == "en0" { return text }   // Wi-Fi
+            if fallback == nil { fallback = text }
+        }
+        return fallback
     }
 
     /// When requests started failing with no response from anywhere in between.

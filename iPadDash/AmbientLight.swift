@@ -29,13 +29,11 @@ final class AmbientLight {
 
     private let queue = DispatchQueue(label: "AmbientLight")
     // Used on `queue` only.
-    private var session: AVCaptureSession?
-    private var camera: AVCaptureDevice?
+    private var capture: (session: AVCaptureSession, camera: AVCaptureDevice)?
     private var sampling = false
     private var timer: Timer?
     /// The interval `start` last scheduled; a settings change reschedules only when it differs.
     private var scheduledInterval: TimeInterval?
-    private var observing = false
 
     var isOn: Bool { return Settings.ambientInterval > 0 }
 
@@ -52,8 +50,7 @@ final class AmbientLight {
 
     /// (Re)schedules sampling according to the setting; samples once right away.
     func start() {
-        if !observing {
-            observing = true
+        if scheduledInterval == nil {   // the first start
             NotificationCenter.default.addObserver(self, selector: #selector(settingsChanged), name: Settings.didChange, object: nil)
         }
         let wasOn = scheduledInterval.map { $0 > 0 } ?? false
@@ -100,7 +97,7 @@ final class AmbientLight {
 
     /// Built once, on `queue`, and only started and stopped for each sample.
     private func makeSession() -> (AVCaptureSession, AVCaptureDevice)? {
-        if let session = session, let camera = camera { return (session, camera) }
+        if let capture = capture { return capture }
         guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front),
               let input = try? AVCaptureDeviceInput(device: camera) else {
             DispatchQueue.main.async { self.fail("no front camera") }
@@ -117,9 +114,8 @@ final class AmbientLight {
         }
         session.addInput(input)
         session.addOutput(output)
-        self.session = session
-        self.camera = camera
-        return (session, camera)
+        capture = (session, camera)
+        return capture
     }
 
     private func runSession() {
@@ -143,7 +139,8 @@ final class AmbientLight {
         }
     }
 
-    private func record(lux: Double) {
+    func record(lux: Double) {   // internal for tests
+        guard isOn else { return }   // switched off while the camera was measuring
         lastLux = lux
         lastReading = Date()
         unavailableReason = nil

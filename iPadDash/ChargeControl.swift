@@ -21,6 +21,29 @@ final class KasaPlug {
         return (json["system"] as? [String: Any])?["get_sysinfo"] as? [String: Any]
     }
 
+    /// Why the plug refused `command`, or nil if it didn't: it answers a refused
+    /// command normally, with an `err_code` other than 0.
+    static func refusal(of command: [String: Any], in json: [String: Any]) -> Error? {
+        for (module, value) in command {
+            for name in (value as? [String: Any] ?? [:]).keys {
+                let answer = (json[module] as? [String: Any])?[name] as? [String: Any]
+                if let code = (answer?["err_code"] as? NSNumber)?.intValue, code != 0 {
+                    return ServiceError.api("plug refused \(name) (\(code))")
+                }
+            }
+        }
+        return nil
+    }
+
+    /// Sends a command that changes something: a refusal is a failure too.
+    func order(_ command: [String: Any], completion: @escaping (Result<Void, Error>) -> Void) {
+        send(command) { result in
+            completion(result.flatMap { json in
+                KasaPlug.refusal(of: command, in: json).map { .failure($0) } ?? .success(())
+            })
+        }
+    }
+
     /// Sends one command; completes on the main queue, after `timeout` at the latest.
     func send(_ command: [String: Any], timeout: TimeInterval = 6,
               completion: @escaping (Result<[String: Any], Error>) -> Void) {
@@ -33,6 +56,9 @@ final class KasaPlug {
         func finish(_ result: Result<[String: Any], Error>) {
             guard !finished else { return }
             finished = true
+            // The handler holds `finish`, which holds the connection: without this every
+            // request stayed in memory until the app restarted.
+            connection.stateUpdateHandler = nil
             connection.cancel()
             DispatchQueue.main.async { completion(result) }
         }
@@ -114,7 +140,7 @@ enum KasaSearch {
     /// status request) and completes on the main queue with the address of the
     /// plug called `name`, or nil if none answers to it.
     static func find(named name: String, completion: @escaping (String?) -> Void) {
-        guard let own = NetworkBatteryPageViewController.ipv4Address() else { return completion(nil) }
+        guard let own = Connectivity.ipv4Address() else { return completion(nil) }
         let group = DispatchGroup()
         var found: String?
         for host in neighbors(of: own) {
@@ -154,6 +180,10 @@ final class ChargeControl {
     private let watchdogDelay = 2 * 60 * 60        // seconds until the plug turns itself on
     private let rearmBelow = 60 * 60               // re-arm when less than this is left
     private let ruleName = "iPadDash"
+    /// After the countdown couldn't be set, the plug stays on this long before it is
+    /// switched off again, so a plug that keeps refusing isn't switched every minute.
+    private let offPauseAfterFailure: TimeInterval = 30 * 60
+    private var noOffBefore = Date.distantPast
 
     /// The plug's relay as last read; nil before the first answer or with no plug set.
     private(set) var plugOn: Bool?
@@ -358,24 +388,31 @@ final class ChargeControl {
 
     private func act(on plug: KasaPlug, relayOn: Bool, watchdogLeft: Int?) {
         guard let level = batteryLevel else { return done() }
-        if relayOn && level >= ChargeControl.offAbove {
+        if relayOn && level >= ChargeControl.offAbove && Date() >= noOffBefore {
             // The plug only runs a "turn on" countdown while it is off, so arm it after
-            // switching off; if that fails, switch back on rather than stay off unguarded.
+            // switching off.
             setRelay(plug, on: false) {
                 guard self.plugOn == false else { return self.done() }
-                self.arm(plug) { ok in
-                    if ok { return self.done() }
-                    self.setRelay(plug, on: true) { self.done() }
-                }
+                self.armOrSwitchOn(plug)
             }
         } else if !relayOn && level <= ChargeControl.onBelow {
             setRelay(plug, on: true) {
                 plug.send(KasaPlug.clearRules) { _ in self.done() }
             }
         } else if !relayOn && (watchdogLeft ?? 0) < rearmBelow {
-            arm(plug) { _ in self.done() }
+            armOrSwitchOn(plug)
         } else {
             done()
+        }
+    }
+
+    /// Arms the plug that is off; if that fails, switches it on rather than leave it
+    /// off unguarded (arming deletes the old countdown first).
+    private func armOrSwitchOn(_ plug: KasaPlug) {
+        arm(plug) { ok in
+            if ok { return self.done() }
+            self.noOffBefore = Date().addingTimeInterval(self.offPauseAfterFailure)
+            self.setRelay(plug, on: true) { self.done() }
         }
     }
 
@@ -383,8 +420,8 @@ final class ChargeControl {
     private func arm(_ plug: KasaPlug, completion: @escaping (Bool) -> Void) {
         plug.send(KasaPlug.clearRules) { result in
             if case .failure(let error) = result { self.failed(error); return completion(false) }
-            plug.send(["count_down": ["add_rule": ["enable": 1, "delay": self.watchdogDelay,
-                                                   "act": 1, "name": self.ruleName]]]) { result in
+            plug.order(["count_down": ["add_rule": ["enable": 1, "delay": self.watchdogDelay,
+                                                    "act": 1, "name": self.ruleName]]]) { result in
                 if case .failure(let error) = result { self.failed(error); return completion(false) }
                 completion(true)
             }
@@ -392,7 +429,7 @@ final class ChargeControl {
     }
 
     private func setRelay(_ plug: KasaPlug, on: Bool, completion: @escaping () -> Void) {
-        plug.send(KasaPlug.relay(on)) { result in
+        plug.order(KasaPlug.relay(on)) { result in
             switch result {
             case .failure(let error): self.failed(error)
             case .success: self.succeeded(relayOn: on)
